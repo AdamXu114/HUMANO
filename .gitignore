@@ -100,3 +100,7 @@ local*
 
 # Vendor hardware installer excluded from the public release.
 /third_party/gear_sonic_deploy/thirdparty/roboticsservice_1.0.0.0_arm64.deb
+
+# Local tools, verification records, and empty asset directory markers.
+/.local/
+/assets/videos/.gitkeep
