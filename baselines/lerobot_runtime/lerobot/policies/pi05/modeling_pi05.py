@@ -145,7 +145,8 @@ def clone_past_key_values(past_key_values):
     """Clone the DynamicCache returned by prefix prefill for compiled denoising."""
     return DynamicCache(
         tuple(
-            (keys.clone(), values.clone(), sliding_window) for keys, values, sliding_window in past_key_values
+            (keys.clone(), values.clone(), *layer_metadata)
+            for keys, values, *layer_metadata in past_key_values
         )
     )
 
