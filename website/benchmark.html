@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#f2f2f0">
+<meta name="description" content="HUMANO: A benchmark for generalist humanoid loco-manipulation, structured capability evaluation, and controlled out-of-distribution robustness.">
+<title>Benchmark | HUMANO — Generalist Humanoid Loco-Manipulation Benchmark</title>
+<link rel="icon" href="assets/branding/favicon/favicon.ico" sizes="16x16 32x32 48x48">
+<link rel="icon" href="assets/branding/favicon.svg" type="image/svg+xml" sizes="any">
+<link rel="apple-touch-icon" href="assets/branding/favicon/apple-touch-icon.png">
+<link rel="stylesheet" href="./src/styles.css">
+<link rel="stylesheet" href="./benchmark.css">
+
+
+
+<script defer src="benchmark-data.js"></script>
+<script defer src="benchmark-app.js"></script>
+</head>
+<body data-page="benchmark" data-split="id" id="top">
+<header class="site-header"><div class="nav-shell">
+<a class="wordmark" href="./index.html" aria-label="HUMANO home"><img src="assets/branding/icon-webpage.png" alt="" width="34" height="34"><span>HUMANO<span class="wordmark-dot">.</span></span></a>
+<nav class="main-nav" aria-label="Primary navigation"><a href="./index.html#overview">Overview</a><a href="./index.html#tasks">Tasks</a><a href="./index.html#pipeline">Pipeline</a><a href="./index.html#humano-plus">HUMANO-Plus</a><a href="#leaderboard" class="current" aria-current="page">Leaderboard</a></nav>
+<a class="nav-cta" href="./tasks.html">Explore tasks <span aria-hidden="true">↗</span></a>
+<button class="mobile-menu" type="button" id="mobile-menu" aria-label="Open navigation" aria-expanded="false"><span></span><span></span><span></span></button>
+</div></header>
+<main class="benchmark-main">
+  <section class="section-shell benchmark-intro" aria-labelledby="page-title">
+    <div class="benchmark-title-row">
+      <div>
+        <h1 id="page-title">HUMANO Leaderboard<span class="wordmark-dot">.</span></h1>
+        <p>Compare humanoid loco-manipulation policies across task suites and distribution shifts.</p>
+      </div>
+      <a class="benchmark-report" href="https://arxiv.org/pdf/2611.41337" target="_blank" rel="noopener noreferrer">Technical report <span aria-hidden="true">↗</span></a>
+    </div>
+  </section>
+
+  <section class="section-shell benchmark-updates" id="updates" aria-labelledby="updates-title">
+    <div class="updates-panel">
+      <div class="updates-heading"><h2 id="updates-title">Recent Updates</h2><p id="updates-scroll-hint" class="updates-scroll-hint" hidden>Scroll for earlier updates ↓</p></div>
+      <div id="benchmark-updates" role="region" aria-label="Recent and historical leaderboard updates"></div>
+    </div>
+  </section>
+
+  <section class="section-shell results-section" id="leaderboard" aria-labelledby="results-title">
+    <h2 id="results-title" class="benchmark-sr-only">Model rankings</h2>
+    <div class="protocol-tabs" role="group" aria-label="Training protocol">
+      <button type="button" class="protocol-tab active" data-protocol="per-suite" aria-pressed="true">Per-Suite</button>
+      <button type="button" class="protocol-tab" data-protocol="joint" aria-pressed="false">Joint</button>
+    </div>
+    <p class="protocol-description" id="protocol-description">One policy trained per suite and evaluated on the corresponding suite.</p>
+    <div class="leaderboard-shell">
+      <div class="leaderboard-head">
+        <div class="tabs split-tabs" role="group" aria-label="Evaluation distribution">
+          <button type="button" class="tab active" data-results-tab="id" aria-pressed="true"><span class="split-mark" aria-hidden="true"></span><span class="split-name">HUMANO <small>ID</small></span></button>
+          <button type="button" class="tab" data-results-tab="ood" aria-pressed="false"><span class="split-mark" aria-hidden="true"></span><span class="split-name">HUMANO-Plus <small>OOD</small></span></button>
+        </div>
+        <label class="benchmark-search-wrap">
+          <span class="benchmark-sr-only">Search models or teams</span>
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m16 16 4 4"/></svg>
+          <input id="benchmark-search" type="search" placeholder="Search models or teams" autocomplete="off">
+        </label>
+      </div>
+      <div class="ranking-status">
+        <span id="benchmark-count" aria-live="polite"></span>
+        <div class="ranking-sort-status"><label for="benchmark-rank-by">Rank by</label><select id="benchmark-rank-by" aria-label="Ranking metric"></select><button id="benchmark-sort-direction" type="button" aria-label="Change sort direction">↓</button><button id="benchmark-reset-sort" type="button" hidden>Reset</button><span id="benchmark-sort-label" class="benchmark-sr-only" aria-live="polite"></span></div>
+      </div>
+      <div class="result-scroll" tabindex="0" role="region" aria-label="Scrollable leaderboard table">
+        <table id="leaderboard-table" aria-label="Model evaluation results in percent"></table>
+      </div>
+      <div class="benchmark-empty" id="benchmark-empty" hidden></div>
+      <div class="ranking-footnote" id="ranking-footnote"></div>
+    </div>
+    <div class="benchmark-notes">
+      <details>
+        <summary>Evaluation protocol &amp; scoring</summary>
+        <div class="benchmark-note-content">
+          <p><strong>Per-Suite:</strong> one policy per task suite. <strong>Joint:</strong> one policy trained on all suites. The protocols have separate ID and OOD rankings.</p>
+          <p><strong>Metrics:</strong> success rate (%). The original averages are preserved as reported in the technical report (Tables 2–3); the baseline protocol uses 25 rollouts per task per setting. Missing results are shown as — and are not ranked until all scores and the reported average are available.</p>
+          <p>Rank reflects the selected score column (higher is better); equal scores share a rank. Search does not change ranks. Bold values indicate the best complete result in each column. Click a model name for its aggregate capability profile and submission details. Contributor denotes the team providing the evaluation results, not necessarily the original model developer.</p>
+        </div>
+      </details>
+    </div>
+  </section>
+</main><footer class="site-footer" id="footer"><div class="section-shell"><div class="footer-top"><a href="./index.html" class="wordmark wordmark-footer"><img src="assets/branding/logo.svg" width="144" height="43" alt="HUMANO"></a><div class="footer-links"><a href="./index.html#overview">Overview</a><a href="./tasks.html">Tasks</a><a href="./index.html#humano-plus">HUMANO-Plus</a><a href="#leaderboard">Leaderboard</a><a href="./documentation.html">Documentation</a></div></div><div class="footer-grid"><div><span class="kicker-small">ACKNOWLEDGEMENTS</span><p>HUMANO uses iTHOR scenes from <a href="https://github.com/allenai/ai2thor" target="_blank" rel="noopener noreferrer">AI2-THOR</a>, distributed through <a href="https://github.com/allenai/molmospaces" target="_blank" rel="noopener noreferrer">MolmoSpaces</a>. We thank the creators of these scenes and the contributors to <a href="https://synthesis.extwin.com" target="_blank" rel="noopener noreferrer">Extwin Synthesis</a>, MolmoSpaces, and <a href="https://objaverse.allenai.org/" target="_blank" rel="noopener noreferrer">Objaverse</a> for the object assets used in the benchmark. <a href="THIRD_PARTY_NOTICES.md">Asset credits and licenses</a>.</p></div></div><div class="footer-bottom"><span>© 2026 HUMANO Research Project</span><a href="#top">Back to top ↑</a></div></div></footer>
+<dialog id="benchmark-detail" class="benchmark-detail" aria-labelledby="detail-title">
+  <div class="detail-heading"><h2 id="detail-title">Submission details</h2><button type="button" id="detail-close" aria-label="Close submission details">×</button></div>
+  <div id="detail-content"></div>
+</dialog>
+</body>
+</html>

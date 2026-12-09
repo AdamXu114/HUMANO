@@ -1,0 +1,29 @@
+{
+  "joint": {
+    "id": {
+      "columns": [
+        "Basic",
+        "Advanced",
+        "Spatial",
+        "Object",
+        "Movement",
+        "Goal",
+        "Long",
+        "Conditional"
+      ],
+      "rows": []
+    },
+    "ood": {
+      "columns": [
+        "Distractor",
+        "Lighting",
+        "Background",
+        "Camera",
+        "Language",
+        "Sensor",
+        "Robot Init."
+      ],
+      "rows": []
+    }
+  }
+}
