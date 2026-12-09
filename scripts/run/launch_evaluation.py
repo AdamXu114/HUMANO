@@ -568,6 +568,7 @@ def _build_eval_cmd(args: argparse.Namespace, port: int) -> str:
         else "--no-save-exocentric-video"
     )
     cmd.append("--async-video" if getattr(args, "async_video", True) else "--no-async-video")
+    _append_flag(cmd, "--video-fps", getattr(args, "video_fps", None))
     cmd.append("--fast" if getattr(args, "fast", False) else "--no-fast")
 
     # Optional flags (only appended when non-None / non-default)
@@ -859,6 +860,12 @@ def main() -> None:
     parser.add_argument("--exocentric-video-key", default="exocentric")
     parser.add_argument("--async-video", action="store_true", default=True)
     parser.add_argument("--no-async-video", dest="async_video", action="store_false")
+    parser.add_argument(
+        "--video-fps",
+        type=int,
+        default=None,
+        help="Record video at this FPS using on-demand camera capture.",
+    )
 
     # SONIC mode
     parser.add_argument(

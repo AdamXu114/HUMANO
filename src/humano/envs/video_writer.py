@@ -10,8 +10,8 @@ Licensed under the terms in LICENSE file.
 import os
 import queue
 import shutil
+import subprocess
 import threading
-import time
 
 import cv2
 import numpy as np
@@ -111,16 +111,10 @@ class AsyncVideoWriter:
         for packet in packets:
             self._container.mux(packet)
 
-    def _wait_queue_empty(self, timeout_per_frame: float = 0.1) -> None:
-        if not self._queue.empty():
-            print("Waiting for async video writer queue to empty...")
-            while not self._queue.empty():
-                time.sleep(timeout_per_frame)
-
     def release(self, success: bool = True) -> None:
         """Block until all enqueued frames are encoded and the file is closed."""
-        self._wait_queue_empty()
         self._queue.put(_SENTINEL)  # signal worker to exit
+        self._thread.join()
         self._flush_stream()
         self._container.close()
 
@@ -206,5 +200,10 @@ class VideoWriter:
             os.remove(newfilename)
 
         if self.is_ffmpeg_installed:
-            os.system(f"ffmpeg -i {self.filename} -vcodec libx264 {newfilename} > /dev/null 2>&1")
-            os.system(f"rm {self.filename}")
+            subprocess.run(
+                ["ffmpeg", "-loglevel", "error", "-i", self.filename, "-vcodec", "libx264", newfilename],
+                check=True,
+            )
+            os.remove(self.filename)
+        else:
+            os.replace(self.filename, newfilename)

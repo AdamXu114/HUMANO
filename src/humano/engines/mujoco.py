@@ -132,6 +132,7 @@ class MujocoSimulator(Simulator):
         self.renderers = {}
         self.default_camera_name = None
         self.render_step = 0
+        self.camera_render_count = 0
         self.last_action = [0 for _ in range(17)]  # TODO
 
         self.viewer = None
@@ -392,6 +393,7 @@ class MujocoSimulator(Simulator):
 
         # ?. reset render step
         self.render_step = 0
+        self.camera_render_count = 0
 
     def _build_object(self, mjSpec, mjWorld, actor: ObjectActor):
         # asset_id = actor.asset.uid
@@ -942,6 +944,7 @@ class MujocoSimulator(Simulator):
             )
             # with self._telemetry.timer(f"render.render.{mjCamera.name}"):
             render_product = renderer.render()
+            self.camera_render_count += 1
             color = (
                 render_product[..., :3].astype(np.uint8)
                 if render_product.dtype != np.uint8

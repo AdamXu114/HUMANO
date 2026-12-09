@@ -122,6 +122,7 @@ class SonicLocoManipEnv(BaseDualSim):
         camera_render_dt: float | None = None,
         mujoco_excluded_cameras: tuple[str, ...] = (),
         *args,
+        on_demand_cameras: bool = False,
         **kwargs,
     ) -> None:
         super().__init__(task, sim_mode, headless, *args, sonic_config=sonic_config, **kwargs)
@@ -131,9 +132,11 @@ class SonicLocoManipEnv(BaseDualSim):
         self._mujoco_excluded_cameras = mujoco_excluded_cameras
         self._camera_render_dt = camera_render_dt
         self._camera_observation = None
+        self._on_demand_frame_time = None
         self._next_camera_time = 0.0
         self._fast_mode = fast_mode and "isaac" in sim_mode
         self._isaac_discard_solver_result = isaac_discard_solver_result
+        self._on_demand_cameras = on_demand_cameras
 
         self.offscreen = "isaac" in sim_mode or headless
         self.onscreen = not self.offscreen
@@ -180,6 +183,8 @@ class SonicLocoManipEnv(BaseDualSim):
     def _get_obs(self):
         mujoco_joint_items = list(self.mujoco.get_robot_qpos().items())
         qpos = np.asarray([q for _, q in mujoco_joint_items], dtype=np.float32)
+        if self._on_demand_cameras:
+            return {"joint_qpos": qpos}
         # HACK: we assume qpos is the same in IsaacSim and MuJoCo, so we can just use MuJoCo qpos for IsaacSim observations.
         if self.isaac and not self._fast_mode:
             qpos = self._isaac_qpos_for_mujoco_joints(mujoco_joint_items)
@@ -295,7 +300,8 @@ class SonicLocoManipEnv(BaseDualSim):
         if self.isaac is not None:
             self.isaac.reset()
             self.isaac.update_layout()
-            self._step_isaac_from_mujoco()
+            if not self._on_demand_cameras:
+                self._step_isaac_from_mujoco()
             self._fast_isaac_warmup_pending = self._fast_mode
 
         self.control_decimal = int((1 / self.mujoco.physics_dt) / self.task.render_hz)
@@ -303,6 +309,9 @@ class SonicLocoManipEnv(BaseDualSim):
         self.close_cmd_received = False
         self._task_evaluation = None
         self._camera_observation = None
+        self._on_demand_frame_time = None
+        self._last_mujoco_frame = None
+        self._last_isaac_frame = None
         self._next_camera_time = 0.0
         obs = self._get_obs()
         if self._fast_mode and self.isaac is not None:
@@ -329,7 +338,7 @@ class SonicLocoManipEnv(BaseDualSim):
             self.mujoco.step(render=False)
             info = self._get_info()
             reward, terminated = self.evaluate_task(info)
-            if self.isaac and not self._fast_mode:
+            if self.isaac and not (self._fast_mode or self._on_demand_cameras):
                 self._step_isaac_from_mujoco()
             if terminated:
                 break
@@ -373,7 +382,18 @@ class SonicLocoManipEnv(BaseDualSim):
             self.task.robot.elastic_band.enable = True """
 
     def render(self):
+        if self._on_demand_cameras:
+            return self.capture_camera_frame()
         return self._render_frame()
+
+    def capture_camera_frame(self) -> dict[str, np.ndarray]:
+        """Share the synced Isaac capture across consumers of this MuJoCo state."""
+        sim_time = float(self.mujoco.mjData.time)
+        if self._on_demand_frame_time != sim_time:
+            self._camera_observation = self.sync_isaac_and_render()
+            self._on_demand_frame_time = sim_time
+        assert self._camera_observation is not None
+        return self._camera_observation
 
     def _zero_image_frame(self):
         frame = {}
@@ -411,10 +431,8 @@ class SonicLocoManipEnv(BaseDualSim):
     def sync_isaac_and_render(self, *, reset_accumulation: bool = False) -> dict[str, np.ndarray]:
         """Sync IsaacSim state to MuJoCo and render one frame.
 
-        Called externally (e.g. by GR00T policy agent) to get up-to-date
-        camera images on demand when ``fast_mode`` is active.  The returned
-        payload also includes the Isaac-side joint qpos sampled after the sync,
-        so policy queries can use state from the same Isaac frame as the image.
+        The returned payload includes the Isaac-side joint qpos sampled after
+        the sync, so policy queries use state from the same frame as the image.
         """
         if not self.isaac:
             return self._sensor_noise.apply(self._last_mujoco_frame or {})

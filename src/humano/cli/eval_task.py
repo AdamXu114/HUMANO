@@ -143,10 +143,12 @@ class ExocentricVideoObservation(gym.Wrapper):
         *,
         camera_name: str = "franka_camera",
         observation_key: str = "exocentric",
+        on_demand: bool = False,
     ):
         super().__init__(env)
         self.camera_name = camera_name
         self.observation_key = observation_key
+        self._on_demand = on_demand
         self._warned_missing_camera = False
         self._warned_no_space = False
         self._ensured_camera = False
@@ -273,9 +275,25 @@ class ExocentricVideoObservation(gym.Wrapper):
 
     def reset(self, **kwargs):
         observation, info = self.env.reset(**kwargs)
+        if self._on_demand:
+            return observation, info
         return self._with_exocentric(observation), info
 
+    def capture_video_frame(self) -> dict[str, np.ndarray]:
+        frame = self.unwrapped.capture_camera_frame()
+        mujoco_sim = self.unwrapped.mujoco
+        if self.camera_name in mujoco_sim.renderers:
+            excluded = tuple(name for name in mujoco_sim.renderers if name != self.camera_name)
+            exocentric = mujoco_sim.render(excluded_cameras=excluded)[self.camera_name]
+        elif self.camera_name in frame:
+            exocentric = frame[self.camera_name]
+        else:
+            raise RuntimeError(f"Exocentric camera {self.camera_name!r} is unavailable")
+        return {**frame, self.observation_key: exocentric}
+
     def step(self, action):
+        if self._on_demand:
+            return self.env.step(action)
         t_start = time.monotonic()
         observation, reward, terminated, truncated, info = self.env.step(action)
         t_inner = time.monotonic()
@@ -974,6 +992,7 @@ def _run_eval_worker(
     time_budget: dict[str, Any] | None = None,
     # New parameters from HUMANO sync:
     async_video: bool = True,
+    video_fps: int | None = None,
     save_exocentric_video: bool = False,
     exocentric_camera: str = "franka_camera",
     exocentric_video_key: str = "exocentric",
@@ -1035,9 +1054,7 @@ def _run_eval_worker(
         f"control_dt={control_dt * 1000:.1f}ms"
     )
 
-    # -- Fast mode: only active in native sonic + mujoco_isaac --
-    # 参照 SIMPLE: observation frames 在 GR00T 查询之间是占位零帧，
-    # 因此强制禁用视频录制。
+    # Fast mode only supplies real frames to the policy query callback.
     if fast:
         if eval_sonic_mode != "native":
             print(
@@ -1050,8 +1067,6 @@ def _run_eval_worker(
                 f"current sim_mode={sim_mode!r})"
             )
         else:
-            save_video = False
-            save_exocentric_video = False
             print(
                 "[SonicEval] Fast mode enabled: isaac sync only on GR00T query, "
                 "video recording disabled"
@@ -1102,6 +1117,8 @@ def _run_eval_worker(
         sonic_config["GR00T_TOKEN_TARGET_HZ"] = float(render_hz)
         render_hz = int(round(1.0 / control_dt))
         sonic_config["GR00T_POLICY_STEP_HZ"] = float(render_hz)
+    if video_fps is not None and video_fps > render_hz:
+        raise ValueError(f"--video-fps must be at most {render_hz} for this evaluation")
     print(f"loaded dataset with {dataset_size} episodes.")
 
     def get_episode(dataset_obj, idx):
@@ -1148,6 +1165,9 @@ def _run_eval_worker(
         # Pass fast_mode through to SonicLocoManipEnv if active.
         if fast and eval_sonic_mode == "native" and "isaac" in sim_mode:
             make_kwargs["fast_mode"] = True
+        if video_fps is not None:
+            make_kwargs["on_demand_cameras"] = True
+            make_kwargs["disable_env_checker"] = True
         if movement:
             make_kwargs["movement"] = True
         raw_env = gym.make(env_id, **make_kwargs, hand_type=hand_spec.name)
@@ -1189,7 +1209,9 @@ def _run_eval_worker(
             )
             agent_kwargs["native_env_step_dt"] = _env_step_dt
             agent_kwargs["policy_seed"] = seed
-            if fast:
+            if video_fps is not None:
+                agent_kwargs["fast_isaac_sync_fn"] = sonic_env.capture_camera_frame
+            elif fast:
                 agent_kwargs["fast_isaac_sync_fn"] = lambda: sonic_env.sync_isaac_and_render()
 
         agent = agent_clazz(
@@ -1224,6 +1246,7 @@ def _run_eval_worker(
                 sim_mode,
             )
             task_id = f"episode_{eps_idx}"
+            episode_wall_start = time.perf_counter()
             report("episode_start", episode=task_id)
             print(f"[SonicEval] Starting episode {task_id} (eps_idx={eps_idx})")
 
@@ -1253,6 +1276,7 @@ def _run_eval_worker(
 
             if save_video:
                 env = raw_env
+                capture_frame = sonic_env.capture_camera_frame if video_fps is not None else None
                 if save_exocentric_video:
                     print(
                         "[SonicEval] Recording exocentric video "
@@ -1262,15 +1286,19 @@ def _run_eval_worker(
                         env,
                         camera_name=exocentric_camera,
                         observation_key=exocentric_video_key,
+                        on_demand=video_fps is not None,
                     )
+                    if video_fps is not None:
+                        capture_frame = env.capture_video_frame
                     print("[SonicEval] Exocentric video recording initialized.")
                 env = VideoRecorder(
                     env=env,
                     video_folder=eval_output_dir,
                     name_prefix=task_id,
-                    framerate=render_hz,
+                    framerate=render_hz if video_fps is None else video_fps,
                     write_png=False,
                     async_write=async_video,
+                    capture_frame=capture_frame,
                 )
                 print("[SonicEval] VideoRecorder initialized.")
             else:
@@ -1286,6 +1314,7 @@ def _run_eval_worker(
                 sonic_env.task.dr.get_randomizer("camera"),
                 use_isaac=sonic_env.isaac is not None,
             )
+            reset_sim_time = float(robot.mjData.time)
             if (
                 policy_module_name == "act"
                 and headless
@@ -1351,7 +1380,7 @@ def _run_eval_worker(
                             hidden_paths_to_replay,
                         )
                     )
-            if active_indexed_scene is not None:
+            if active_indexed_scene is not None and video_fps is None:
                 observation = {**observation, **sonic_env.render()}
             wall_guard = _make_eval_scene_wall_guard(sonic_env, active_indexed_scene)
             wall_guard("reset", 0)
@@ -1444,7 +1473,11 @@ def _run_eval_worker(
                 f"Bootstrap stabilize complete ({sim_cnt} steps). Starting GR00T prefetch warmup..."
             )
 
-            if "isaac" in sim_mode and not (fast and eval_sonic_mode == "native"):
+            if (
+                "isaac" in sim_mode
+                and not (fast and eval_sonic_mode == "native")
+                and video_fps is None
+            ):
                 fresh_frame = sonic_env.sync_isaac_and_render(reset_accumulation=True)
                 observation = {
                     **observation,
@@ -1614,6 +1647,10 @@ def _run_eval_worker(
             )
             stats[task_id] = is_success
             episode_seconds = time.perf_counter() - episode_start_time
+            if save_video and isinstance(env, VideoRecorder):
+                env.release()
+            episode_wall_time = time.perf_counter() - episode_wall_start
+            episode_sim_time = float(robot.mjData.time) - reset_sim_time
             jerk_score = (
                 dimensionless_jerk(np.asarray(phase3_joint_positions), sample_dt_s=policy_step_dt)
                 if phase3_joint_positions
@@ -1647,6 +1684,12 @@ def _run_eval_worker(
                 "max_episode_steps": episode_max_steps,
                 "evaluation_time_budget": time_budget,
                 "phase3_wall_time_s": episode_seconds,
+                "episode_wall_time_s": episode_wall_time,
+                "episode_simulated_time_s": episode_sim_time,
+                "episode_physics_steps": round(episode_sim_time / robot.mjModel.opt.timestep),
+                "isaac_capture_count": sonic_env.isaac.step_id if sonic_env.isaac else 0,
+                "mujoco_camera_render_count": sonic_env.mujoco.camera_render_count,
+                "policy_query_count": getattr(agent, "policy_query_count", None),
                 "dimensionless_jerk": jerk_score,
             }
             if controller in ("amo", "twist2"):
@@ -1679,9 +1722,6 @@ def _run_eval_worker(
                 termination_reason=termination_reason,
                 steps_per_second=((frame_idx / episode_seconds) if episode_seconds > 0 else 0.0),
             )
-
-            if save_video and isinstance(env, VideoRecorder):
-                env.release()
 
             # ---- Stop per-episode SONIC deploy ----
             if deploy_proc is not None:
@@ -1741,6 +1781,29 @@ def evaluate_task(
     movement: bool = False,
     seed: int | None = None,
 ) -> EvalResult:
+    if config.video_fps is not None:
+        if config.video_fps <= 0:
+            raise ValueError("--video-fps must be positive")
+        if not config.save_video:
+            raise ValueError("--video-fps requires --save-video")
+        if fast:
+            raise ValueError("--video-fps cannot be combined with --fast")
+        if (
+            config.sim_mode != "mujoco_isaac"
+            or _get_sonic_mode() != "native"
+            or resolve_wbc_controller(config.policy, config.wbc_controller) != "sonic"
+            or _policy_module_name(config.policy) not in {"sonic_policy", "gr00t_n17"}
+        ):
+            raise ValueError(
+                "--video-fps requires mujoco_isaac and native SONIC with remote or gr00t_n17"
+            )
+    if (
+        fast
+        and _get_sonic_mode() == "native"
+        and "isaac" in config.sim_mode
+        and (config.save_video or config.save_exocentric_video)
+    ):
+        raise ValueError("--fast requires --no-save-video and --no-save-exocentric-video")
     if seed is None:
         seed = config.seed
     if config.num_workers <= 0:
@@ -1832,6 +1895,7 @@ def evaluate_task(
         save_video=save_video,
         sonic_config=sonic_config,
         async_video=async_video,
+        video_fps=config.video_fps,
         save_exocentric_video=save_exocentric_video,
         exocentric_camera=exocentric_camera,
         exocentric_video_key=exocentric_video_key,
@@ -2119,6 +2183,9 @@ def main(
     exocentric_camera: Annotated[str, typer.Option()] = "franka_camera",
     exocentric_video_key: Annotated[str, typer.Option()] = "exocentric",
     async_video: Annotated[bool, typer.Option("--async-video/--no-async-video")] = True,
+    video_fps: Annotated[
+        int | None, typer.Option(min=1, help="Record at this FPS using on-demand camera capture.")
+    ] = None,
     env_step_dt: Annotated[float | None, typer.Option()] = None,
     sonic_control_dt: Annotated[float | None, typer.Option()] = None,
     fast: Annotated[bool, typer.Option("--fast/--no-fast")] = False,
@@ -2151,6 +2218,7 @@ def main(
             exocentric_camera=exocentric_camera,
             exocentric_video_key=exocentric_video_key,
             async_video=async_video,
+            video_fps=video_fps,
         ),
         env_step_dt=env_step_dt,
         sonic_control_dt=sonic_control_dt,

@@ -1320,7 +1320,8 @@ class SonicPolicyNativeAgent(NativeMotorBridge):
         self.robot = robot
         self.client = HttpActionClient(host, port)
         self.sonic_config = sonic_config
-        self._fast_isaac_sync_fn = fast_isaac_sync_fn
+        self._capture_camera_frame = fast_isaac_sync_fn
+        self.policy_query_count = 0
         self.query_dataset = query_dataset
         self.action_exec_horizon = action_exec_horizon
         self._policy_seed = policy_seed
@@ -1472,37 +1473,19 @@ class SonicPolicyNativeAgent(NativeMotorBridge):
             flush=True,
         )
 
-        # -- fast mode: trigger isaac sync + render, inject fresh frames
-        #    into the observation dict so GR00T sees up-to-date camera images.
-        if self._fast_isaac_sync_fn is not None:
-            fresh_frames = self._fast_isaac_sync_fn()
-            key = "head_stereo_left"
-            img = fresh_frames[key]
+        if self._capture_camera_frame is not None:
+            fresh_frames = self._capture_camera_frame()
+            observation["head_stereo_left"] = fresh_frames["head_stereo_left"]
             if "isaac_joint_qpos" in fresh_frames:
                 observation["joint_qpos"] = np.asarray(
                     fresh_frames["isaac_joint_qpos"], dtype=np.float32
                 )
-            # DEBUG starts
-            # import cv2
-            # import shutil
-            # import os
-            # if query_frame < 510:
-            #     shutil.rmtree("debug/native_sonic", ignore_errors=True)
-            # os.makedirs("debug/native_sonic", exist_ok=True)
-            # print(
-            #     f"[SonicPolicyAgent][DEBUG] Saving debug frame {key}_{query_frame:06d} to debug/native_sonic/"
-            # )
-            # cv2.imwrite(
-            #     f"debug/native_sonic/{key}_{query_frame:06d}.png",
-            #     img[:, :, ::-1],
-            # )
-            # DEBUG ends
-            observation[key] = img
 
         image = {"ego_view": observation["head_stereo_left"]}
         state = self._build_state(observation)
         history = {"reset": True} if self._reset_history else {}
         self._reset_history = False
+        self.policy_query_count += 1
         pred_action, *_ = self.client.query_action(
             image,
             instruction,
@@ -1822,6 +1805,7 @@ class SonicPolicyNativeAgent(NativeMotorBridge):
     ) -> None:
         if policy_seed is not None:
             self._policy_seed = policy_seed
+        self.policy_query_count = 0
         with self._action_lock:
             self.action_queue.clear()
         self._reset_history = True

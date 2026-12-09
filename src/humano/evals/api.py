@@ -45,6 +45,7 @@ class EvalConfig:
     async_video: bool = True
     seed: int | None = None
     wbc_controller: str | None = None
+    video_fps: int | None = None
 
 
 @dataclass
